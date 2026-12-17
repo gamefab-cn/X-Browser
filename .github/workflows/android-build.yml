@@ -43,11 +43,11 @@ jobs:
           echo "version=$REL_VER" >> "$GITHUB_OUTPUT"
           echo "Resolved version: $REL_VER"
 
-      - name: Setup Java 17
+      - name: Setup Java 21
         uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
-          java-version: '17'
+          java-version: '21'
 
       - name: Configure Android SDK
         shell: bash
