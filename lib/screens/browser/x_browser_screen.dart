@@ -248,21 +248,13 @@ class _XBrowserScreenState extends State<XBrowserScreen> {
           GestureDetector(
             onLongPress: _openPinModal,
             onTap: _goHome,
-            child: Container(
-              width: 34,
-              height: 34,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: theme.colorScheme.primary,
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: const Text(
-                'X',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontWeight: FontWeight.w800,
-                  fontSize: 18,
-                ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(9),
+              child: Image.asset(
+                'assets/images/x_browser_icon.png',
+                width: 34,
+                height: 34,
+                fit: BoxFit.cover,
               ),
             ),
           ),
@@ -323,19 +315,8 @@ class _XBrowserScreenState extends State<XBrowserScreen> {
                 child: Column(
                   children: [
                     Container(
-                      width: 72,
-                      height: 72,
-                      alignment: Alignment.center,
                       decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          colors: [
-                            theme.colorScheme.primary,
-                            const Color(0xFF00A6A6),
-                          ],
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                        ),
-                        borderRadius: BorderRadius.circular(22),
+                        borderRadius: BorderRadius.circular(20),
                         boxShadow: [
                           BoxShadow(
                             color: theme.colorScheme.primary
@@ -345,12 +326,13 @@ class _XBrowserScreenState extends State<XBrowserScreen> {
                           ),
                         ],
                       ),
-                      child: const Text(
-                        'X',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 38,
-                          fontWeight: FontWeight.w900,
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(20),
+                        child: Image.asset(
+                          'assets/images/x_browser_icon.png',
+                          width: 76,
+                          height: 76,
+                          fit: BoxFit.cover,
                         ),
                       ),
                     ),
