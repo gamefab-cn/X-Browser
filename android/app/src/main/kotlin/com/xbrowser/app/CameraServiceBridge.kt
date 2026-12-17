@@ -41,6 +41,10 @@ object CameraServiceBridge {
         private set
 
     @Volatile
+    var nightMode: Boolean = false
+        private set
+
+    @Volatile
     private var serviceRef: WeakReference<BackgroundCameraService>? = null
 
     @Volatile
@@ -67,6 +71,7 @@ object CameraServiceBridge {
         lensFacing: String,
         quality: String,
         enableAudio: Boolean,
+        nightMode: Boolean,
     ) {
         this.isRecording = true
         this.startedAtMs = System.currentTimeMillis()
@@ -76,7 +81,13 @@ object CameraServiceBridge {
         this.lensFacing = lensFacing
         this.quality = quality
         this.enableAudio = enableAudio
+        this.nightMode = nightMode
         emitEvent("recording_started")
+    }
+
+    fun updateNightMode(enabled: Boolean) {
+        this.nightMode = enabled
+        emitEvent("night_mode_changed")
     }
 
     fun updateProgress(durationSec: Long, fileSizeBytes: Long) {
@@ -115,6 +126,7 @@ object CameraServiceBridge {
             "lensFacing" to lensFacing,
             "quality" to quality,
             "enableAudio" to enableAudio,
+            "nightMode" to nightMode,
         )
     }
 

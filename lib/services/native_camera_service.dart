@@ -68,6 +68,7 @@ class NativeCameraService {
     required String lensFacing,
     required String quality,
     required bool enableAudio,
+    bool nightMode = false,
   }) async {
     final ok = await _methodChannel.invokeMethod<bool>(
       'startVideoRecording',
@@ -75,6 +76,7 @@ class NativeCameraService {
         'lensFacing': lensFacing,
         'quality': quality,
         'enableAudio': enableAudio,
+        'nightMode': nightMode,
       },
     );
     return ok ?? false;
@@ -165,6 +167,81 @@ class NativeCameraService {
       await _methodChannel.invokeMethod<bool>(
         'requestIgnoreBatteryOptimization',
       );
+    } on MissingPluginException {
+      // Ignored in widget tests.
+    }
+  }
+
+  Future<void> syncVolumeKeyConfig({
+    required bool enabled,
+    required String lensFacing,
+    required String quality,
+    required bool enableAudio,
+    required bool nightMode,
+  }) async {
+    try {
+      await _methodChannel.invokeMethod<bool>(
+        'syncVolumeKeyConfig',
+        {
+          'enabled': enabled,
+          'lensFacing': lensFacing,
+          'quality': quality,
+          'enableAudio': enableAudio,
+          'nightMode': nightMode,
+        },
+      );
+    } on MissingPluginException {
+      // Ignored in widget tests.
+    }
+  }
+
+  Future<List<VideoResolutionOption>> getSupportedVideoResolutions({
+    required String lensFacing,
+  }) async {
+    try {
+      final raw = await _methodChannel.invokeListMethod<Object?>(
+        'getSupportedVideoResolutions',
+        {'lensFacing': lensFacing},
+      );
+      if (raw == null || raw.isEmpty) {
+        return VideoResolutionOption.defaultFallbackOptions;
+      }
+      final parsed = raw
+          .whereType<Map<Object?, Object?>>()
+          .map(VideoResolutionOption.fromMap)
+          .toList();
+      return parsed.isEmpty
+          ? VideoResolutionOption.defaultFallbackOptions
+          : parsed;
+    } on MissingPluginException {
+      return VideoResolutionOption.defaultFallbackOptions;
+    }
+  }
+
+  Future<void> setNightMode(bool enabled) async {
+    try {
+      await _methodChannel.invokeMethod<bool>(
+        'setNightMode',
+        {'enabled': enabled},
+      );
+    } on MissingPluginException {
+      // Ignored in widget tests.
+    }
+  }
+
+  Future<bool> isAccessibilityServiceEnabled() async {
+    try {
+      final ok = await _methodChannel
+          .invokeMethod<bool>('isAccessibilityServiceEnabled');
+      return ok ?? false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
+  Future<void> openAccessibilitySettings() async {
+    try {
+      await _methodChannel.invokeMethod<bool>('openAccessibilitySettings');
     } on MissingPluginException {
       // Ignored in widget tests.
     }

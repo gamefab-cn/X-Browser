@@ -65,6 +65,23 @@ class _XBrowserAppState extends State<XBrowserApp> with WidgetsBindingObserver {
       _state = hasPin ? _AppRouteState.browserDisguise : _AppRouteState.setupPin;
     });
     await _syncSecureFlag();
+    await _syncNativeConfig(settings);
+  }
+
+  Future<void> _syncNativeConfig(AppSettings settings) async {
+    await _cameraService.syncVolumeKeyConfig(
+      enabled: settings.volumeKeyEnabled,
+      lensFacing: settings.defaultLens,
+      quality: settings.defaultQuality,
+      enableAudio: settings.enableAudio,
+      nightMode: settings.nightModeEnabled,
+    );
+  }
+
+  Future<void> _toggleNightMode(bool enabled) async {
+    final updated = _settings.copyWith(nightModeEnabled: enabled);
+    await _updateSettings(updated);
+    await _cameraService.setNightMode(enabled);
   }
 
   Future<void> _syncSecureFlag() async {
@@ -117,6 +134,7 @@ class _XBrowserAppState extends State<XBrowserApp> with WidgetsBindingObserver {
     setState(() => _settings = updated);
     await _settingsService.save(updated);
     await _syncSecureFlag();
+    await _syncNativeConfig(updated);
   }
 
   @override
@@ -150,6 +168,8 @@ class _XBrowserAppState extends State<XBrowserApp> with WidgetsBindingObserver {
         return XBrowserScreen(
           authService: _authService,
           biometricEnabled: _settings.biometricEnabled,
+          nightModeEnabled: _settings.nightModeEnabled,
+          onToggleNightMode: _toggleNightMode,
           onUnlocked: _unlockVault,
           onSuppressedChanged: (v) => _autoLockSuppressed = v,
         );

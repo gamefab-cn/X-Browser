@@ -24,7 +24,17 @@ void main() {
 
     // Should now display X Browser disguise start page
     expect(find.text('X Browser'), findsOneWidget);
-    expect(find.text('Bing'), findsOneWidget);
+    for (final label in ['百度', '淘宝', 'IT之家', 'GitHub', 'Bing', 'Google']) {
+      expect(find.text(label), findsOneWidget);
+    }
+
+    // Toggle Day / Night mode button next to the X icon
+    final themeToggle = find.byKey(const Key('browser_theme_toggle'));
+    expect(themeToggle, findsOneWidget);
+    expect(find.byIcon(Icons.dark_mode_outlined), findsOneWidget);
+    await tester.tap(themeToggle);
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.light_mode_outlined), findsOneWidget);
 
     // Entering the PIN in the browser address bar unlocks Private Space
     final addressBar = find.byKey(const Key('browser_address_input'));

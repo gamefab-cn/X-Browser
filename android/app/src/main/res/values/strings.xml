@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="accessibility_service_label">X Browser 快捷按键服务</string>
+    <string name="accessibility_service_description">开启后支持在后台、其他应用及息屏状态下，按音量加(+)开始录像、按音量减(-)停止并保存到私密空间。</string>
+</resources>

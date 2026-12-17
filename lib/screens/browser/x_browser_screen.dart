@@ -7,14 +7,16 @@ class _QuickBookmark {
   const _QuickBookmark({
     required this.title,
     required this.url,
-    required this.icon,
     required this.color,
-  });
+    this.icon,
+    this.monogram,
+  }) : assert(icon != null || monogram != null);
 
   final String title;
   final String url;
-  final IconData icon;
   final Color color;
+  final IconData? icon;
+  final String? monogram;
 }
 
 class XBrowserScreen extends StatefulWidget {
@@ -22,12 +24,16 @@ class XBrowserScreen extends StatefulWidget {
     super.key,
     required this.authService,
     required this.biometricEnabled,
+    required this.nightModeEnabled,
+    required this.onToggleNightMode,
     required this.onUnlocked,
     required this.onSuppressedChanged,
   });
 
   final AuthService authService;
   final bool biometricEnabled;
+  final bool nightModeEnabled;
+  final ValueChanged<bool> onToggleNightMode;
   final VoidCallback onUnlocked;
   final ValueChanged<bool> onSuppressedChanged;
 
@@ -38,28 +44,22 @@ class XBrowserScreen extends StatefulWidget {
 class _XBrowserScreenState extends State<XBrowserScreen> {
   static const List<_QuickBookmark> _bookmarks = [
     _QuickBookmark(
-      title: 'Bing',
-      url: 'https://cn.bing.com',
-      icon: Icons.travel_explore,
-      color: Color(0xFF008373),
-    ),
-    _QuickBookmark(
       title: '百度',
       url: 'https://www.baidu.com',
-      icon: Icons.search,
+      monogram: '百',
       color: Color(0xFF2932E1),
     ),
     _QuickBookmark(
-      title: 'DuckDuckGo',
-      url: 'https://duckduckgo.com',
-      icon: Icons.privacy_tip_outlined,
-      color: Color(0xFFDE5833),
+      title: '淘宝',
+      url: 'https://m.taobao.com',
+      monogram: '淘',
+      color: Color(0xFFFF5000),
     ),
     _QuickBookmark(
-      title: 'Wikipedia',
-      url: 'https://zh.m.wikipedia.org',
-      icon: Icons.menu_book_outlined,
-      color: Color(0xFF444444),
+      title: 'IT之家',
+      url: 'https://m.ithome.com',
+      monogram: 'IT',
+      color: Color(0xFFD22222),
     ),
     _QuickBookmark(
       title: 'GitHub',
@@ -68,10 +68,16 @@ class _XBrowserScreenState extends State<XBrowserScreen> {
       color: Color(0xFF24292F),
     ),
     _QuickBookmark(
-      title: '天气',
-      url: 'https://cn.bing.com/search?q=%E4%BB%8A%E6%97%A5%E5%A4%A9%E6%B0%94',
-      icon: Icons.wb_sunny_outlined,
-      color: Color(0xFFE68A00),
+      title: 'Bing',
+      url: 'https://cn.bing.com',
+      icon: Icons.travel_explore,
+      color: Color(0xFF008373),
+    ),
+    _QuickBookmark(
+      title: 'Google',
+      url: 'https://www.google.com',
+      monogram: 'G',
+      color: Color(0xFF4285F4),
     ),
   ];
 
@@ -213,34 +219,52 @@ class _XBrowserScreenState extends State<XBrowserScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Scaffold(
-      backgroundColor: const Color(0xFFF6F8FA),
-      body: SafeArea(
-        child: Column(
-          children: [
-            _buildTopBar(theme),
-            if (_showingWebView && _progress > 0 && _progress < 100)
-              LinearProgressIndicator(value: _progress / 100.0, minHeight: 2),
-            Expanded(
-              child: _showingWebView && _webViewController != null
-                  ? WebViewWidget(controller: _webViewController!)
-                  : _buildStartPage(theme),
-            ),
-            _buildBottomBar(theme),
-          ],
+    final isNight = widget.nightModeEnabled;
+    final browserTheme = isNight
+        ? ThemeData.dark(useMaterial3: true)
+        : ThemeData(
+            colorSchemeSeed: const Color(0xFF1A73E8),
+            useMaterial3: true,
+          );
+    final scaffoldBg =
+        isNight ? const Color(0xFF11141A) : const Color(0xFFF6F8FA);
+
+    return Theme(
+      data: browserTheme,
+      child: Scaffold(
+        backgroundColor: scaffoldBg,
+        body: SafeArea(
+          child: Column(
+            children: [
+              _buildTopBar(browserTheme, isNight),
+              if (_showingWebView && _progress > 0 && _progress < 100)
+                LinearProgressIndicator(value: _progress / 100.0, minHeight: 2),
+              Expanded(
+                child: _showingWebView && _webViewController != null
+                    ? WebViewWidget(controller: _webViewController!)
+                    : _buildStartPage(browserTheme, isNight),
+              ),
+              _buildBottomBar(browserTheme, isNight),
+            ],
+          ),
         ),
       ),
     );
   }
 
-  Widget _buildTopBar(ThemeData theme) {
+  Widget _buildTopBar(ThemeData theme, bool isNight) {
+    final barBg = isNight ? const Color(0xFF181C24) : Colors.white;
+    final borderColor = isNight ? Colors.white12 : Colors.grey.shade200;
+    final inputFill =
+        isNight ? const Color(0xFF232833) : const Color(0xFFF0F2F5);
+    final iconColor = isNight ? Colors.white70 : Colors.grey.shade600;
+
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: barBg,
         border: Border(
-          bottom: BorderSide(color: Colors.grey.shade200),
+          bottom: BorderSide(color: borderColor),
         ),
       ),
       child: Row(
@@ -258,7 +282,21 @@ class _XBrowserScreenState extends State<XBrowserScreen> {
               ),
             ),
           ),
-          const SizedBox(width: 10),
+          const SizedBox(width: 4),
+          IconButton(
+            key: const Key('browser_theme_toggle'),
+            onPressed: () => widget.onToggleNightMode(!isNight),
+            visualDensity: VisualDensity.compact,
+            padding: const EdgeInsets.all(6),
+            constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
+            icon: Icon(
+              isNight ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
+              size: 20,
+              color: isNight ? Colors.amberAccent : Colors.blueGrey.shade700,
+            ),
+            tooltip: isNight ? '切换白天模式' : '切换夜间模式',
+          ),
+          const SizedBox(width: 6),
           Expanded(
             child: TextField(
               key: const Key('browser_address_input'),
@@ -269,7 +307,7 @@ class _XBrowserScreenState extends State<XBrowserScreen> {
                 hintText: '搜索或输入网址',
                 isDense: true,
                 filled: true,
-                fillColor: const Color(0xFFF0F2F5),
+                fillColor: inputFill,
                 contentPadding:
                     const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                 border: OutlineInputBorder(
@@ -281,7 +319,7 @@ class _XBrowserScreenState extends State<XBrowserScreen> {
                       ? Icons.lock_outline
                       : Icons.search,
                   size: 18,
-                  color: Colors.grey.shade600,
+                  color: iconColor,
                 ),
                 suffixIcon: IconButton(
                   icon: const Icon(Icons.arrow_forward_rounded, size: 18),
@@ -300,7 +338,12 @@ class _XBrowserScreenState extends State<XBrowserScreen> {
     );
   }
 
-  Widget _buildStartPage(ThemeData theme) {
+  Widget _buildStartPage(ThemeData theme, bool isNight) {
+    final cardBg = isNight ? const Color(0xFF1A1F29) : Colors.white;
+    final cardBorder = isNight ? Colors.white12 : Colors.grey.shade200;
+    final searchBorder = isNight ? Colors.white12 : Colors.grey.shade300;
+    final subtleText = isNight ? Colors.white54 : Colors.grey.shade500;
+
     return Center(
       child: SingleChildScrollView(
         padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
@@ -355,7 +398,7 @@ class _XBrowserScreenState extends State<XBrowserScreen> {
                 decoration: InputDecoration(
                   hintText: '全网极速搜索...',
                   filled: true,
-                  fillColor: Colors.white,
+                  fillColor: cardBg,
                   prefixIcon: const Icon(Icons.search),
                   suffixIcon: IconButton(
                     icon: const Icon(Icons.arrow_forward),
@@ -364,11 +407,11 @@ class _XBrowserScreenState extends State<XBrowserScreen> {
                   ),
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(28),
-                    borderSide: BorderSide(color: Colors.grey.shade300),
+                    borderSide: BorderSide(color: searchBorder),
                   ),
                   enabledBorder: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(28),
-                    borderSide: BorderSide(color: Colors.grey.shade300),
+                    borderSide: BorderSide(color: searchBorder),
                   ),
                 ),
               ),
@@ -390,18 +433,28 @@ class _XBrowserScreenState extends State<XBrowserScreen> {
                     borderRadius: BorderRadius.circular(14),
                     child: Container(
                       decoration: BoxDecoration(
-                        color: Colors.white,
+                        color: cardBg,
                         borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: Colors.grey.shade200),
+                        border: Border.all(color: cardBorder),
                       ),
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
                           CircleAvatar(
                             backgroundColor:
-                                item.color.withValues(alpha: 0.12),
+                                item.color.withValues(alpha: isNight ? 0.22 : 0.12),
                             foregroundColor: item.color,
-                            child: Icon(item.icon),
+                            child: item.monogram != null
+                                ? Text(
+                                    item.monogram!,
+                                    style: TextStyle(
+                                      color: item.color,
+                                      fontSize:
+                                          item.monogram!.length > 1 ? 15 : 17,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  )
+                                : Icon(item.icon),
                           ),
                           const SizedBox(height: 8),
                           Text(
@@ -422,7 +475,7 @@ class _XBrowserScreenState extends State<XBrowserScreen> {
               const SizedBox(height: 28),
               Text(
                 '轻快 · 无痕 · 纯净浏览体验',
-                style: TextStyle(color: Colors.grey.shade500, fontSize: 12),
+                style: TextStyle(color: subtleText, fontSize: 12),
               ),
             ],
           ),
@@ -431,12 +484,15 @@ class _XBrowserScreenState extends State<XBrowserScreen> {
     );
   }
 
-  Widget _buildBottomBar(ThemeData theme) {
+  Widget _buildBottomBar(ThemeData theme, bool isNight) {
+    final barBg = isNight ? const Color(0xFF181C24) : Colors.white;
+    final borderColor = isNight ? Colors.white12 : Colors.grey.shade200;
+
     return Container(
       height: 50,
       decoration: BoxDecoration(
-        color: Colors.white,
-        border: Border(top: BorderSide(color: Colors.grey.shade200)),
+        color: barBg,
+        border: Border(top: BorderSide(color: borderColor)),
       ),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceAround,

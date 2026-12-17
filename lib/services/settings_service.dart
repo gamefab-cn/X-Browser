@@ -11,6 +11,8 @@ class SettingsService {
   static const _kDefaultLens = 'xb_default_lens';
   static const _kDefaultQuality = 'xb_default_quality';
   static const _kEnableAudio = 'xb_enable_audio';
+  static const _kVolumeKeyEnabled = 'xb_volume_key_enabled';
+  static const _kNightModeEnabled = 'xb_night_mode_enabled';
 
   final SharedPreferences? _injectedPrefs;
 
@@ -28,6 +30,8 @@ class SettingsService {
       defaultLens: prefs.getString(_kDefaultLens) ?? 'back',
       defaultQuality: prefs.getString(_kDefaultQuality) ?? 'hd',
       enableAudio: prefs.getBool(_kEnableAudio) ?? true,
+      volumeKeyEnabled: prefs.getBool(_kVolumeKeyEnabled) ?? true,
+      nightModeEnabled: prefs.getBool(_kNightModeEnabled) ?? false,
     );
   }
 
@@ -40,5 +44,7 @@ class SettingsService {
     await prefs.setString(_kDefaultLens, settings.defaultLens);
     await prefs.setString(_kDefaultQuality, settings.defaultQuality);
     await prefs.setBool(_kEnableAudio, settings.enableAudio);
+    await prefs.setBool(_kVolumeKeyEnabled, settings.volumeKeyEnabled);
+    await prefs.setBool(_kNightModeEnabled, settings.nightModeEnabled);
   }
 }

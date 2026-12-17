@@ -41,6 +41,8 @@ class _CameraStudioScreenState extends State<CameraStudioScreen>
   late String _lensFacing;
   late String _quality;
   late bool _enableAudio;
+  List<VideoResolutionOption> _supportedResolutions =
+      VideoResolutionOption.defaultFallbackOptions;
 
   @override
   void initState() {
@@ -49,7 +51,21 @@ class _CameraStudioScreenState extends State<CameraStudioScreen>
     _lensFacing = widget.settings.defaultLens;
     _quality = widget.settings.defaultQuality;
     _enableAudio = widget.settings.enableAudio;
+    _loadSupportedResolutions();
     _initCamera();
+  }
+
+  Future<void> _loadSupportedResolutions() async {
+    final options = await widget.cameraService.getSupportedVideoResolutions(
+      lensFacing: _lensFacing,
+    );
+    if (!mounted) return;
+    setState(() {
+      _supportedResolutions = options;
+      if (!_supportedResolutions.any((o) => o.key == _quality)) {
+        _quality = _supportedResolutions.last.key;
+      }
+    });
   }
 
   @override
@@ -152,6 +168,7 @@ class _CameraStudioScreenState extends State<CameraStudioScreen>
     setState(() {
       _lensFacing = _lensFacing == 'back' ? 'front' : 'back';
     });
+    await _loadSupportedResolutions();
     await _startPreviewIfReady();
   }
 
@@ -202,6 +219,7 @@ class _CameraStudioScreenState extends State<CameraStudioScreen>
         lensFacing: _lensFacing,
         quality: _quality,
         enableAudio: _enableAudio,
+        nightMode: widget.settings.nightModeEnabled,
       );
     } catch (e) {
       if (mounted) {
@@ -346,7 +364,7 @@ class _CameraStudioScreenState extends State<CameraStudioScreen>
                             size: 14, color: Colors.tealAccent),
                         const SizedBox(width: 6),
                         Text(
-                          '沙盒隔离 · ${_lensFacing == 'back' ? '后置' : '前置'}',
+                          '沙盒隔离 · ${_lensFacing == 'back' ? '后置' : '前置'}${widget.settings.nightModeEnabled ? ' · 夜景视频' : ''}',
                           style: const TextStyle(
                               fontSize: 12, color: Colors.white),
                         ),
@@ -386,24 +404,25 @@ class _CameraStudioScreenState extends State<CameraStudioScreen>
             children: [
               const Text('画质:', style: TextStyle(color: Colors.white70)),
               const SizedBox(width: 8),
-              ChoiceChip(
-                label: const Text('480P'),
-                selected: _quality == 'sd',
-                onSelected: (_) => setState(() => _quality = 'sd'),
+              Expanded(
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: _supportedResolutions.map((option) {
+                      return Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: ChoiceChip(
+                          label: Text(option.label),
+                          selected: _quality == option.key,
+                          onSelected: (_) =>
+                              setState(() => _quality = option.key),
+                        ),
+                      );
+                    }).toList(),
+                  ),
+                ),
               ),
               const SizedBox(width: 6),
-              ChoiceChip(
-                label: const Text('720P'),
-                selected: _quality == 'hd',
-                onSelected: (_) => setState(() => _quality = 'hd'),
-              ),
-              const SizedBox(width: 6),
-              ChoiceChip(
-                label: const Text('1080P'),
-                selected: _quality == 'fhd',
-                onSelected: (_) => setState(() => _quality = 'fhd'),
-              ),
-              const Spacer(),
               FilterChip(
                 avatar: Icon(
                   _enableAudio ? Icons.mic : Icons.mic_off,
@@ -509,7 +528,7 @@ class _CameraStudioScreenState extends State<CameraStudioScreen>
                     ),
                     const SizedBox(height: 8),
                     Text(
-                      '${status.formattedSize} · ${status.lensFacing == 'front' ? '前置' : '后置'} · ${status.quality.toUpperCase()} · ${status.enableAudio ? '含音频' : '静音'}',
+                      '${status.formattedSize} · ${status.lensFacing == 'front' ? '前置' : '后置'} · ${status.quality.toUpperCase()} · ${status.enableAudio ? '含音频' : '静音'} · ${status.nightMode ? '夜景视频' : '白天模式'}',
                       style: const TextStyle(color: Colors.white60, fontSize: 13),
                     ),
                     const SizedBox(height: 16),

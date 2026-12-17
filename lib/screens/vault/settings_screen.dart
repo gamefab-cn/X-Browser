@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:x_browser/models/app_settings.dart';
+import 'package:x_browser/models/recording_status.dart';
 import 'package:x_browser/services/auth_service.dart';
 import 'package:x_browser/services/native_camera_service.dart';
 
@@ -24,25 +25,70 @@ class SettingsScreen extends StatefulWidget {
   State<SettingsScreen> createState() => _SettingsScreenState();
 }
 
-class _SettingsScreenState extends State<SettingsScreen> {
+class _SettingsScreenState extends State<SettingsScreen>
+    with WidgetsBindingObserver {
   bool _biometricSupported = false;
   bool _batteryIgnored = true;
+  bool _accessibilityEnabled = false;
   String _vaultPath = '';
+  List<VideoResolutionOption> _supportedResolutions =
+      VideoResolutionOption.defaultFallbackOptions;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _loadStatus();
+    _loadResolutions(widget.settings.defaultLens);
+  }
+
+  @override
+  void didUpdateWidget(covariant SettingsScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.settings.defaultLens != widget.settings.defaultLens) {
+      _loadResolutions(widget.settings.defaultLens);
+    }
+  }
+
+  Future<void> _loadResolutions(String lensFacing) async {
+    final options = await widget.cameraService.getSupportedVideoResolutions(
+      lensFacing: lensFacing,
+    );
+    if (!mounted) return;
+    setState(() {
+      _supportedResolutions = options;
+    });
+    if (options.isNotEmpty &&
+        !options.any((o) => o.key == widget.settings.defaultQuality)) {
+      widget.onSettingsChanged(
+        widget.settings.copyWith(defaultQuality: options.last.key),
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _loadStatus();
+    }
   }
 
   Future<void> _loadStatus() async {
     final bio = await widget.authService.isBiometricAvailable();
     final battery = await widget.cameraService.isBatteryOptimizationIgnored();
+    final acc = await widget.cameraService.isAccessibilityServiceEnabled();
     final path = await widget.cameraService.getVaultPath();
     if (!mounted) return;
     setState(() {
       _biometricSupported = bio;
       _batteryIgnored = battery;
+      _accessibilityEnabled = acc;
       _vaultPath = path;
     });
   }
@@ -216,6 +262,37 @@ class _SettingsScreenState extends State<SettingsScreen> {
               widget.onSettingsChanged(s.copyWith(secureFlagEnabled: v)),
         ),
         const Divider(),
+        _sectionTitle('音量键快捷录像'),
+        SwitchListTile(
+          secondary: const Icon(Icons.volume_up_outlined),
+          title: const Text('音量键控制录像（+ 开始 / - 停止保存）'),
+          subtitle: const Text('按音量加(+)开始后台录像，按音量减(-)停止并保存至私密相册'),
+          value: s.volumeKeyEnabled,
+          onChanged: (v) =>
+              widget.onSettingsChanged(s.copyWith(volumeKeyEnabled: v)),
+        ),
+        ListTile(
+          leading: Icon(
+            _accessibilityEnabled
+                ? Icons.accessibility_new
+                : Icons.accessibility_new_outlined,
+            color: _accessibilityEnabled ? Colors.tealAccent : Colors.amber,
+          ),
+          title: const Text('后台/息屏音量键监听（无障碍服务）'),
+          subtitle: Text(
+            _accessibilityEnabled
+                ? '已开启：在桌面、其他应用或息屏时按音量+即可开始录像'
+                : '未开启：仅应用在前台时有效；开启后支持后台与息屏监听（Android 13+ 侧载安装需先在应用信息右上角点“允许受限设置”）',
+            style: const TextStyle(fontSize: 12),
+          ),
+          trailing: TextButton(
+            onPressed: () async {
+              await widget.cameraService.openAccessibilitySettings();
+            },
+            child: Text(_accessibilityEnabled ? '已开启' : '去开启'),
+          ),
+        ),
+        const Divider(),
         _sectionTitle('息屏与后台录像保活'),
         ListTile(
           leading: Icon(
@@ -265,20 +342,36 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ListTile(
           leading: const Icon(Icons.hd_outlined),
           title: const Text('默认录像分辨率'),
+          subtitle: const Text('自动读取当前摄像头支持列表'),
           trailing: DropdownButton<String>(
-            value: s.defaultQuality,
+            value: _supportedResolutions.any((o) => o.key == s.defaultQuality)
+                ? s.defaultQuality
+                : _supportedResolutions.first.key,
             underline: const SizedBox.shrink(),
-            items: const [
-              DropdownMenuItem(value: 'sd', child: Text('480P')),
-              DropdownMenuItem(value: 'hd', child: Text('720P')),
-              DropdownMenuItem(value: 'fhd', child: Text('1080P')),
-            ],
+            items: _supportedResolutions
+                .map(
+                  (o) => DropdownMenuItem<String>(
+                    value: o.key,
+                    child: Text(o.displayText),
+                  ),
+                )
+                .toList(),
             onChanged: (v) {
               if (v != null) {
                 widget.onSettingsChanged(s.copyWith(defaultQuality: v));
               }
             },
           ),
+        ),
+        SwitchListTile(
+          secondary: const Icon(Icons.nights_stay_outlined),
+          title: const Text('夜间模式（自动开启夜景视频）'),
+          subtitle: const Text('与浏览器顶栏白天/夜间切换同步，开启后提升低光录像亮度与降噪'),
+          value: s.nightModeEnabled,
+          onChanged: (v) async {
+            widget.onSettingsChanged(s.copyWith(nightModeEnabled: v));
+            await widget.cameraService.setNightMode(v);
+          },
         ),
         SwitchListTile(
           secondary: const Icon(Icons.mic_none_outlined),

@@ -10,8 +10,10 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
+import android.view.KeyEvent
 import android.view.Surface
 import android.view.WindowManager
+import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
@@ -37,6 +39,7 @@ class MainActivity : FlutterFragmentActivity() {
     private var surfaceEntry: TextureRegistry.SurfaceTextureEntry? = null
     private var previewSurface: Surface? = null
     private var previewProvider: ProcessCameraProvider? = null
+    private var previewCamera: Camera? = null
     private var previewImageCapture: ImageCapture? = null
     private var currentPreviewLens: String = "back"
 
@@ -45,6 +48,7 @@ class MainActivity : FlutterFragmentActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        VolumeKeyController.setBeforeStartRecordingHook { stopPreviewInternal() }
 
         EventChannel(flutterEngine.dartExecutor.binaryMessenger, EVENT_CHANNEL)
             .setStreamHandler(object : EventChannel.StreamHandler {
@@ -81,7 +85,9 @@ class MainActivity : FlutterFragmentActivity() {
                 val lens = call.argument<String>("lensFacing") ?: "back"
                 val quality = call.argument<String>("quality") ?: "hd"
                 val enableAudio = call.argument<Boolean>("enableAudio") ?: true
-                startVideoRecording(lens, quality, enableAudio, result)
+                val nightMode = call.argument<Boolean>("nightMode")
+                    ?: VolumeKeyController.isNightMode(applicationContext)
+                startVideoRecording(lens, quality, enableAudio, nightMode, result)
             }
             "stopVideoRecording" -> {
                 stopVideoRecording(result)
@@ -157,6 +163,52 @@ class MainActivity : FlutterFragmentActivity() {
                 }
                 result.success(true)
             }
+            "syncVolumeKeyConfig" -> {
+                val enabled = call.argument<Boolean>("enabled") ?: true
+                val lens = call.argument<String>("lensFacing") ?: "back"
+                val quality = call.argument<String>("quality") ?: "hd"
+                val enableAudio = call.argument<Boolean>("enableAudio") ?: true
+                val nightMode = call.argument<Boolean>("nightMode")
+                    ?: VolumeKeyController.isNightMode(applicationContext)
+                VolumeKeyController.saveConfig(
+                    applicationContext,
+                    enabled,
+                    lens,
+                    quality,
+                    enableAudio,
+                    nightMode,
+                )
+                result.success(true)
+            }
+            "getSupportedVideoResolutions" -> {
+                val lens = call.argument<String>("lensFacing") ?: "back"
+                CameraTuningHelper.querySupportedResolutions(applicationContext, lens) { items ->
+                    mainHandler.post { result.success(items) }
+                }
+            }
+            "setNightMode" -> {
+                val enabled = call.argument<Boolean>("enabled") ?: false
+                VolumeKeyController.setNightMode(applicationContext, enabled)
+                runOnUiThread {
+                    CameraTuningHelper.applyNightVideoMode(previewCamera, enabled)
+                }
+                if (CameraServiceBridge.isRecording) {
+                    CameraServiceBridge.getService()?.applyNightModeLive(enabled)
+                } else {
+                    CameraServiceBridge.updateNightMode(enabled)
+                }
+                result.success(true)
+            }
+            "isAccessibilityServiceEnabled" -> {
+                result.success(VolumeKeyController.isAccessibilityServiceEnabled(applicationContext))
+            }
+            "openAccessibilitySettings" -> {
+                val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                runCatching { startActivity(intent) }
+                result.success(true)
+            }
             else -> result.notImplemented()
         }
     }
@@ -203,6 +255,11 @@ class MainActivity : FlutterFragmentActivity() {
                 previewImageCapture = imgCapture
 
                 val camera = provider.bindToLifecycle(this, selector, preview, imgCapture)
+                previewCamera = camera
+                CameraTuningHelper.applyNightVideoMode(
+                    camera,
+                    VolumeKeyController.isNightMode(applicationContext),
+                )
                 val sensorRotation = camera.cameraInfo.sensorRotationDegrees
 
                 var replied = false
@@ -240,6 +297,7 @@ class MainActivity : FlutterFragmentActivity() {
     private fun stopPreviewInternal() {
         runCatching { previewProvider?.unbindAll() }
         previewProvider = null
+        previewCamera = null
         previewImageCapture = null
         runCatching { previewSurface?.release() }
         previewSurface = null
@@ -340,6 +398,7 @@ class MainActivity : FlutterFragmentActivity() {
         lens: String,
         quality: String,
         enableAudio: Boolean,
+        nightMode: Boolean,
         result: MethodChannel.Result,
     ) {
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
@@ -354,6 +413,7 @@ class MainActivity : FlutterFragmentActivity() {
             putExtra(BackgroundCameraService.EXTRA_LENS_FACING, lens)
             putExtra(BackgroundCameraService.EXTRA_QUALITY, quality)
             putExtra(BackgroundCameraService.EXTRA_ENABLE_AUDIO, enableAudio)
+            putExtra(BackgroundCameraService.EXTRA_NIGHT_MODE, nightMode)
         }
         ContextCompat.startForegroundService(this, intent)
         result.success(true)
@@ -373,6 +433,24 @@ class MainActivity : FlutterFragmentActivity() {
         result.success(true)
     }
 
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        if (event != null && event.repeatCount == 0 && VolumeKeyController.isEnabled(applicationContext)) {
+            when (keyCode) {
+                KeyEvent.KEYCODE_VOLUME_UP -> {
+                    if (VolumeKeyController.handleVolumeUp(applicationContext)) {
+                        return true
+                    }
+                }
+                KeyEvent.KEYCODE_VOLUME_DOWN -> {
+                    if (VolumeKeyController.handleVolumeDown(applicationContext)) {
+                        return true
+                    }
+                }
+            }
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
     override fun onPause() {
         if (!CameraServiceBridge.isRecording) {
             stopPreviewInternal()
@@ -381,6 +459,7 @@ class MainActivity : FlutterFragmentActivity() {
     }
 
     override fun onDestroy() {
+        VolumeKeyController.setBeforeStartRecordingHook(null)
         stopPreviewInternal()
         ioExecutor.shutdown()
         super.onDestroy()

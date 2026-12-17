@@ -9,6 +9,7 @@ class RecordingStatus {
     this.lensFacing = 'back',
     this.quality = 'hd',
     this.enableAudio = true,
+    this.nightMode = false,
     this.eventType,
     this.savedPath,
     this.error,
@@ -24,6 +25,7 @@ class RecordingStatus {
       lensFacing: (map['lensFacing'] as String?) ?? 'back',
       quality: (map['quality'] as String?) ?? 'hd',
       enableAudio: (map['enableAudio'] as bool?) ?? true,
+      nightMode: (map['nightMode'] as bool?) ?? false,
       eventType: map['type'] as String?,
       savedPath: map['savedPath'] as String?,
       error: map['error'] as String?,
@@ -38,6 +40,7 @@ class RecordingStatus {
   final String lensFacing;
   final String quality;
   final bool enableAudio;
+  final bool nightMode;
   final String? eventType;
   final String? savedPath;
   final String? error;
@@ -88,4 +91,60 @@ class CameraPreviewInfo {
     }
     return width / height;
   }
+}
+
+class VideoResolutionOption {
+  const VideoResolutionOption({
+    required this.key,
+    required this.label,
+    required this.width,
+    required this.height,
+    required this.displayText,
+  });
+
+  factory VideoResolutionOption.fromMap(Map<Object?, Object?> map) {
+    final key = (map['key'] as String?) ?? 'hd';
+    final label = (map['label'] as String?) ?? '720P';
+    final width = ((map['width'] as num?) ?? 1280).toInt();
+    final height = ((map['height'] as num?) ?? 720).toInt();
+    final displayText =
+        (map['displayText'] as String?) ?? '$label ($width×$height)';
+    return VideoResolutionOption(
+      key: key,
+      label: label,
+      width: width,
+      height: height,
+      displayText: displayText,
+    );
+  }
+
+  final String key;
+  final String label;
+  final int width;
+  final int height;
+  final String displayText;
+
+  static const List<VideoResolutionOption> defaultFallbackOptions = [
+    VideoResolutionOption(
+      key: 'sd',
+      label: '480P',
+      width: 720,
+      height: 480,
+      displayText: '480P (720×480)',
+    ),
+    VideoResolutionOption(
+      key: 'hd',
+      label: '720P',
+      width: 1280,
+      height: 720,
+      displayText: '720P (1280×720)',
+    ),
+    VideoResolutionOption(
+      key: 'fhd',
+      label: '1080P',
+      width: 1920,
+      height: 1080,
+      displayText: '1080P (1920×1080)',
+    ),
+  ];
 }

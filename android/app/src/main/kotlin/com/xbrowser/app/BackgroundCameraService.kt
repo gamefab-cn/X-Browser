@@ -6,13 +6,18 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.media.session.MediaSession
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
@@ -41,14 +46,17 @@ class BackgroundCameraService : LifecycleService() {
         const val EXTRA_LENS_FACING = "lensFacing"
         const val EXTRA_QUALITY = "quality"
         const val EXTRA_ENABLE_AUDIO = "enableAudio"
+        const val EXTRA_NIGHT_MODE = "nightMode"
 
-        private const val CHANNEL_ID = "xbrowser_bg_service"
+        private const val LEGACY_CHANNEL_ID = "xbrowser_bg_service"
+        private const val CHANNEL_ID = "xbrowser_bg_service_v2"
         private const val NOTIFICATION_ID = 1001
         private const val WAKE_LOCK_TIMEOUT_MS = 4 * 60 * 60 * 1000L // 4 hours safety cap
         private const val STOP_FINALIZE_TIMEOUT_MS = 5000L
     }
 
     private var cameraProvider: ProcessCameraProvider? = null
+    private var boundCamera: Camera? = null
     private var videoCapture: VideoCapture<Recorder>? = null
     private var imageCapture: ImageCapture? = null
     private var activeRecording: Recording? = null
@@ -56,6 +64,17 @@ class BackgroundCameraService : LifecycleService() {
     private var currentOutputFile: File? = null
     private var lastEventEmitMs: Long = 0L
     private var isStopping = false
+    private var screenOffMediaSession: MediaSession? = null
+    private var screenReceiverRegistered = false
+
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            when (intent?.action) {
+                Intent.ACTION_SCREEN_OFF -> activateScreenOffStopSession()
+                Intent.ACTION_SCREEN_ON -> releaseScreenOffStopSession()
+            }
+        }
+    }
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val ioExecutor: ExecutorService = Executors.newSingleThreadExecutor()
@@ -73,6 +92,7 @@ class BackgroundCameraService : LifecycleService() {
         super.onCreate()
         CameraServiceBridge.attachService(this)
         createNotificationChannel()
+        registerScreenReceiver()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -86,6 +106,8 @@ class BackgroundCameraService : LifecycleService() {
                 val lens = intent?.getStringExtra(EXTRA_LENS_FACING) ?: "back"
                 val quality = intent?.getStringExtra(EXTRA_QUALITY) ?: "hd"
                 val audio = intent?.getBooleanExtra(EXTRA_ENABLE_AUDIO, true) ?: true
+                val nightMode = intent?.getBooleanExtra(EXTRA_NIGHT_MODE, VolumeKeyController.isNightMode(this))
+                    ?: false
 
                 if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
                     CameraServiceBridge.updateStopped(null, "Missing CAMERA permission")
@@ -107,7 +129,7 @@ class BackgroundCameraService : LifecycleService() {
                 }
 
                 acquireWakeLock()
-                startCameraAndRecord(lens, quality, effectiveAudio)
+                startCameraAndRecord(lens, quality, effectiveAudio, nightMode)
                 return START_STICKY
             }
             else -> return START_NOT_STICKY
@@ -131,15 +153,20 @@ class BackgroundCameraService : LifecycleService() {
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val manager = getSystemService(NotificationManager::class.java) ?: return
+            if (manager.getNotificationChannel(LEGACY_CHANNEL_ID) != null) {
+                manager.deleteNotificationChannel(LEGACY_CHANNEL_ID)
+            }
             if (manager.getNotificationChannel(CHANNEL_ID) == null) {
                 val channel = NotificationChannel(
                     CHANNEL_ID,
                     "X Browser 后台服务",
-                    NotificationManager.IMPORTANCE_LOW,
+                    NotificationManager.IMPORTANCE_MIN,
                 ).apply {
-                    description = "保持后台页面与媒体服务稳定运行"
+                    description = "保持后台服务稳定运行"
+                    lockscreenVisibility = Notification.VISIBILITY_SECRET
                     setShowBadge(false)
                     enableVibration(false)
+                    enableLights(false)
                     setSound(null, null)
                 }
                 manager.createNotificationChannel(channel)
@@ -170,13 +197,15 @@ class BackgroundCameraService : LifecycleService() {
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("X Browser")
-            .setContentText("后台媒体服务运行中")
-            .setSmallIcon(android.R.drawable.presence_video_online)
+            .setContentText("后台服务运行中")
+            .setSmallIcon(R.drawable.ic_stat_browser)
+            .setVisibility(NotificationCompat.VISIBILITY_SECRET)
+            .setPriority(NotificationCompat.PRIORITY_MIN)
+            .setShowWhen(false)
             .setOngoing(true)
             .setSilent(true)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
             .setContentIntent(contentPendingIntent)
-            .addAction(android.R.drawable.ic_media_pause, "停止", stopPendingIntent)
+            .addAction(0, "停止", stopPendingIntent)
             .build()
     }
 
@@ -199,7 +228,12 @@ class BackgroundCameraService : LifecycleService() {
     }
 
     @SuppressLint("MissingPermission")
-    private fun startCameraAndRecord(lens: String, qualityKey: String, enableAudio: Boolean) {
+    private fun startCameraAndRecord(
+        lens: String,
+        qualityKey: String,
+        enableAudio: Boolean,
+        nightMode: Boolean,
+    ) {
         isStopping = false
         val future = ProcessCameraProvider.getInstance(this)
         future.addListener({
@@ -217,10 +251,11 @@ class BackgroundCameraService : LifecycleService() {
                 val preferredQuality = when (qualityKey.lowercase()) {
                     "sd" -> Quality.SD
                     "fhd" -> Quality.FHD
+                    "uhd" -> Quality.UHD
                     else -> Quality.HD
                 }
                 val qualitySelector = QualitySelector.fromOrderedList(
-                    listOf(preferredQuality, Quality.HD, Quality.SD),
+                    listOf(preferredQuality, Quality.FHD, Quality.HD, Quality.SD),
                     FallbackStrategy.lowerQualityOrHigherThan(Quality.SD),
                 )
 
@@ -232,16 +267,19 @@ class BackgroundCameraService : LifecycleService() {
                     .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
                     .build()
 
-                try {
-                    provider.bindToLifecycle(this, selector, vidCapture, imgCapture)
-                    imageCapture = imgCapture
+                val camera = try {
+                    provider.bindToLifecycle(this, selector, vidCapture, imgCapture).also {
+                        imageCapture = imgCapture
+                    }
                 } catch (_: IllegalArgumentException) {
                     // Fallback for devices that cannot combine VideoCapture + ImageCapture simultaneously
                     provider.unbindAll()
-                    provider.bindToLifecycle(this, selector, vidCapture)
                     imageCapture = null
+                    provider.bindToLifecycle(this, selector, vidCapture)
                 }
+                boundCamera = camera
                 videoCapture = vidCapture
+                CameraTuningHelper.applyNightVideoMode(camera, nightMode)
 
                 val outputFile = VaultStorageManager.createVideoFile(this)
                 currentOutputFile = outputFile
@@ -257,6 +295,7 @@ class BackgroundCameraService : LifecycleService() {
                     lensFacing = lens,
                     quality = qualityKey,
                     enableAudio = enableAudio,
+                    nightMode = nightMode,
                 )
 
                 activeRecording = pending.start(ContextCompat.getMainExecutor(this)) { event ->
@@ -348,11 +387,20 @@ class BackgroundCameraService : LifecycleService() {
         )
     }
 
+    fun applyNightModeLive(enabled: Boolean) {
+        mainHandler.post {
+            CameraTuningHelper.applyNightVideoMode(boundCamera, enabled)
+            CameraServiceBridge.updateNightMode(enabled)
+        }
+    }
+
     private fun finishAndStopService(savedPath: String?, error: String?) {
         mainHandler.removeCallbacks(forceCleanupRunnable)
         activeRecording = null
         isStopping = false
+        releaseScreenOffStopSession()
         runCatching { cameraProvider?.unbindAll() }
+        boundCamera = null
         videoCapture = null
         imageCapture = null
         releaseWakeLock()
@@ -361,10 +409,56 @@ class BackgroundCameraService : LifecycleService() {
         stopSelf()
     }
 
+    private fun registerScreenReceiver() {
+        if (screenReceiverRegistered) return
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_SCREEN_ON)
+        }
+        ContextCompat.registerReceiver(
+            this,
+            screenReceiver,
+            filter,
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
+        screenReceiverRegistered = true
+        val pm = getSystemService(PowerManager::class.java)
+        if (pm != null && !pm.isInteractive) {
+            activateScreenOffStopSession()
+        }
+    }
+
+    private fun unregisterScreenReceiver() {
+        if (!screenReceiverRegistered) return
+        runCatching { unregisterReceiver(screenReceiver) }
+        screenReceiverRegistered = false
+    }
+
+    private fun activateScreenOffStopSession() {
+        if (VolumeKeyAccessibilityService.isRunning) return
+        if (!VolumeKeyController.isEnabled(this)) return
+        if (screenOffMediaSession != null) return
+        runCatching {
+            screenOffMediaSession =
+                VolumeKeyController.createVolumeMediaSession(this, "XBrowserRecStopVol")
+        }
+    }
+
+    private fun releaseScreenOffStopSession() {
+        runCatching {
+            screenOffMediaSession?.isActive = false
+            screenOffMediaSession?.release()
+        }
+        screenOffMediaSession = null
+    }
+
     override fun onDestroy() {
         mainHandler.removeCallbacks(forceCleanupRunnable)
+        unregisterScreenReceiver()
+        releaseScreenOffStopSession()
         runCatching { activeRecording?.stop() }
         activeRecording = null
+        boundCamera = null
         runCatching { cameraProvider?.unbindAll() }
         releaseWakeLock()
         CameraServiceBridge.detachService(this)
